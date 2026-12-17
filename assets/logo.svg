@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="10" y1="6" x2="118" y2="122" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#06B6D4"/>
+      <stop offset="52%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#4338CA"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="64" cy="46" r="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#A5F3FC" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#A5F3FC" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="wing-left" x1="30" y1="34" x2="68" y2="94" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#E0F2FE"/>
+    </linearGradient>
+    <linearGradient id="wing-right" x1="98" y1="34" x2="58" y2="92" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#CFFAFE" stop-opacity="0.82"/>
+      <stop offset="100%" stop-color="#93C5FD" stop-opacity="0.58"/>
+    </linearGradient>
+    <linearGradient id="spark" x1="64" y1="31" x2="64" y2="53" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#67E8F9"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="14" y1="6" x2="114" y2="122" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.06"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded app-icon backdrop -->
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bg)"/>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#glow)"/>
+  <rect x="5" y="5" width="118" height="118" rx="27" stroke="url(#rim)" stroke-width="2"/>
+
+  <!-- Translucent right veil wing (back layer) -->
+  <path d="M85 34H97Q100 34 98.2 37L67 89Q64 94 61 89L55 79L80.2 37Q82 34 85 34Z" fill="url(#wing-right)"/>
+
+  <!-- Crisp white left veil wing (front layer) -->
+  <path d="M31 34H43Q46 34 47.8 37L73 79L67 89Q64 94 61 89L29.8 37Q28 34 31 34Z" fill="url(#wing-left)"/>
+
+  <!-- Luminous folded-veil overlap facet -->
+  <path d="M64 64L73 79L67 89Q64 94 61 89L55 79Z" fill="#FFFFFF" fill-opacity="0.22"/>
+
+  <!-- Centered zero-width split shimmer -->
+  <rect x="61.5" y="31" width="5" height="22" rx="2.5" fill="url(#spark)"/>
+</svg>

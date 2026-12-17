@@ -1,99 +1,191 @@
-# Veil
+<div align="center">
 
-把中转站敏感词过滤器会拒绝的词，在你发往该中转站的请求里**打散**——词还在，模型读起来还是原词，
-但过滤器匹配不到。magpie 网关中间件，只作用于你点名的 provider，不碰任何别的东西。
+<img src="./assets/logo.svg" width="96" height="96" alt="Magpie Veil logo" />
 
-背景：部分第三方中转站会对出站请求做敏感词/关键字过滤，命中后直接返回 HTTP 500 拒绝请求且不提示命中的具体词汇，导致整个对话卡死。典型的过滤规则为**忽略大小写的纯子串匹配**（例如某些客户端自带的计费头字段 `cch`、`cc_version`、`cc_entrypoint`、`x-anthropic-billing-header`，且子串会误伤普通单词或代码片段），并且通常**只过滤请求、不过滤回复**。
+# Magpie Veil
 
-和 Word Guard 正相反：Word Guard 是「把词挡在你的请求之外」，Veil 是
-「让被中转站挡住的词发得出去」。
+**把被中转站敏感词过滤误杀的词在出站请求中无感打散，让对话顺畅发出去。**
 
-## 安装
+*A lightweight, deterministic gateway middleware for [Magpie](https://usemagpie.ai) that veils relay-blocked words in outbound requests.*
 
-```sh
-magpie plugin add ./magpie-veil
-```
+[![License: MIT](https://img.shields.io/badge/License-MIT-06B6D4?style=flat-square)](./LICENSE)
+[![Runtime: moejs](https://img.shields.io/badge/Runtime-moejs%20%C2%B7%20Zero%20Deps-2563EB?style=flat-square)](#设计约定与注意事项)
+[![Protocols](https://img.shields.io/badge/Protocols-Anthropic%20%7C%20Chat%20%7C%20Responses%20%7C%20Gemini-4338CA?style=flat-square)](#协议覆盖与安全边界)
+[![Tests](https://img.shields.io/badge/Tests-23%20passing-10B981?style=flat-square)](#开发与测试)
 
-或安装单文件：`magpie plugin add ./magpie-veil/veil.middleware.js`。
-
-设置选项（Plugins › Installed › Options 里贴 JSON，或命令行）：
-
-```sh
-magpie plugin options magpie-veil '{"targets":["my-relay"],"words":["cch","cc_version","cc_entrypoint","x-anthropic-billing-header"]}'
-```
-
-## 选项
-
-```json
-{ "targets": ["my-relay"],
-  "words": ["cch", "cc_version", "cc_entrypoint", "x-anthropic-billing-header"],
-  "insert": "\u200b",
-  "replace": {},
-  "stripLines": [],
-  "thinking": "cloak",
-  "verbose": false }
-```
-
-| 选项 | 含义 |
-| --- | --- |
-| `targets` | 生效范围：provider id（如 `my-relay`），或上游 origin 的子串（如 `relay.example.com`）。**为空则什么都不做**——必须显式点名 provider，免得误改发往别处的请求 |
-| `words` | 敏感词，忽略大小写的子串匹配。嵌套/重叠词会自动保证最终文本不残留任一词；带自定义 `replace` 的长词优先 |
-| `insert` | 打散用的分隔符，默认零宽空格 `\u200b`（可绕过纯子串过滤器，模型/人看着还是原词）。若对方归一化零宽字符，改成 `"-"` 或 `"·"` 即可 |
-| `replace` | 按词指定替换文本（key 用小写）。优先于 `insert`。若替换文本里仍含某个敏感词，该条忽略，退回用 `insert` |
-| `stripLines` | 可选：忽略大小写的子串列表；在打散之前，从 `system` / `instructions` 里整行删除命中的行（例如 `["x-anthropic-billing-header"]`）。若整个 system 块被删空，会自动移除空块并将 `cache_control` 顺移给相邻块 |
-| `thinking` | 可选：对 `thinking` / `reasoning` / Gemini `thought` 的处理方式：`"cloak"`（默认，打散正文）、`"drop"`（命中敏感词或签名含敏感词时整块丢弃，避免破坏 Anthropic `signature` / Gemini `thoughtSignature` 校验）、`"skip"`（跳过不碰） |
-| `rules` | 可选：按 provider 独立配置的规则数组 `[{ "targets": [...], "words": [...], ... }]`，首个命中的规则生效，未填字段继承顶层默认值 |
-| `verbose` | 可选：每次请求在 magpie 日志里打一行「打散了几处」，不带原文 |
-
-`insert`、`replace`、`stripLines` 全部为空则不做任何修改。
-
-## 它读什么、不动什么
-
-- **读**：system / instructions / developer 消息；消息正文（含 `thinking`、`reasoning_content`、`reasoning`、`reasoning_details`、`refusal`、`citations`、`audio.transcript`、`annotations`、`compaction`）；
-  `document`（仅 `source.type` 为 `text` / `content`，含 `title` / `context`）与 `search_result`；
-  `tool_use.input` / `server_tool_use.input` / `mcp_tool_use.input` 里的字符串；`tool_result` 与 server tool result 文本；
-  Chat 的 `tool_calls[].function.arguments`（先正则预检，命中才解析 JSON 改字符串值再序列化，未命中零解析原样保留）、`functions`、`response_format.json_schema`、`prediction`；
-  Responses 的 `function_call.arguments` / `custom_tool_call.input` / `function_call_output.output` / `mcp_call.error` / `mcp_list_tools.tools` / shell & search `action` / `text.format.schema`；
-  Gemini 的 `functionCall.args` / `functionResponse.response` & `parts` / `executableCode.code` / `codeExecutionResult.output`（兼容 camelCase 与 snake_case）/ `generationConfig.responseSchema`；
-  tools 的 `description`、`$comment` 与 `input_examples`。
-- **不动**：JSON key（重命名会改语义）、`model`、工具名、`id`、`type`、enum 值、
-  `signature`、`encrypted_content`、以及图片/音频/文件等二进制块（`source.data`、`inlineData`、`image_url`）。
-  Base64 Data URI（`data:...;base64,...`）与纯 Base64/Base64URL 长串（≥256 字符、无空格且无中间 `=`）也会跳过，不破坏图片也不误跳过普通长文本。
-- **不动回复**：只处理出站请求，没有 `onEvent` / `onResponse`，不增加流式开销。
-
-## 行为约定
-
-- 只有一个钩子 `onProvider(body, ctx)`：在每个 provider **尝试**发送前跑，`ctx.provider`
-  告诉它 `id` / `name` / `origin` / `model`。每个 provider 一次，各次互不影响。
-- 不拦截请求（不打 `ctx.reject`），不流式缓存，不重试。
-- 遵循中间件的 fail-open：钩子抛错、超 250ms 或返回非法值，原样发送。
-- 只支持 `ctx.protocol` 为 `anthropic` / `chat` / `responses` / `gemini` 的请求；
-  其它协议原样放行。
-
-## 限制
-
-- 词表需要**手动配置**，不会自动发现；如果上游新增过滤词，需自行确认后补充到 `words`。
-- 词出现在 **JSON key**、**图片 Base64** 或 **签名密文** 里时不会改写（改写会损坏协议或二进制）；若上游校验 `thinking.signature`，请将 `thinking` 设为 `"drop"`。
-- 如果中转站对 `x-anthropic-billing-header` 这类计费头直接接受删除，推荐配 `"stripLines": ["x-anthropic-billing-header"]`，减少零宽字符进入上下文和被模型复述进代码/工具调用的几率。
-- 如果中转站以后对零宽字符做归一化，把 `insert` 换成可见分隔符（`"·"` / `"-"`），或给个别词
-  用 `replace` 换说法。
-- 只改发往 `targets` 里 provider 的请求，回包、其它 provider 一律不动。
-
-## 测试
-
-```sh
-node --test test/veil.test.mjs
-```
-
-覆盖四个协议（含扩展块与 schema）、targets / rules 过滤、空 options 不生效、分隔符/自定义替换、嵌套与重叠词、Base64 / Data URI 保护、长纯文本不误跳过、`jsonArgs` 边界、`thinking` 模式、`stripLines`、递归深度保护与 600KB 性能压测共 23 条。
+</div>
 
 ---
 
-English: **Veil** is a magpie gateway middleware. For the providers you name, it breaks
-listed words in the request about to be sent (default: inserts a zero-width space inside each
-match), so a relay's sensitive-word filter no longer matches them while the model still reads
-the word. It reads text only (system, messages, thinking, tool input/results, tool
-descriptions); keys, model/tool names, ids, enums, signatures and binary blocks are untouched.
-The reply is not modified. Options: `targets` (provider ids or origin substrings; empty = do
-nothing), `words`, `insert`, `replace`, `stripLines`, `thinking` (`"cloak"` | `"drop"` |
-`"skip"`), `rules` (per-provider overrides), `verbose`.
+## 为什么需要 Veil？
+
+部分第三方中转站会对出站请求执行**忽略大小写的纯子串过滤**，命中即返回 HTTP 500 且不指明具体词汇，导致整个 Coding Agent / 对话会话卡死（例如某些客户端自带的计费头字段 `x-anthropic-billing-header`、`cc_version`、`cc_entrypoint`、`cch`，其中短词甚至会误伤普通英文单词或代码标识符）。
+
+和 **Word Guard**（把词挡在请求之外）相反，**Veil** 只作用于你显式点名的 provider，在发往上游前将命中词**打散或剥离**——模型读起来仍是原意，而纯子串过滤器不再匹配：
+
+```mermaid
+flowchart LR
+  A["Client / Agent"] --> B["Magpie Gateway"]
+  B --> C{"Veil · 命中 targets?"}
+  C -- "否" --> D["原样直出"]
+  C -- "是" --> E["stripLines / 打散 / replace"]
+  E --> F["Relay Filter · 200 OK"]
+  F --> G["Upstream LLM"]
+```
+
+| 原始文本 | 策略 | 发往中转站的结果 | 适用场景 |
+| :--- | :--- | :--- | :--- |
+| `cch` | 默认 `insert: "\u200b"` | `c`&#8203;`ch`（插入零宽空格） | 短子串，保持视觉与阅读无感 |
+| `cch` | 可见分隔 `insert: "·"` | `c·ch` | 中转站归一化零宽字符时的回退方案 |
+| `cc_version` | 自定义 `replace` | `client_ver` | 专用字段词，彻底避免不可见字符 |
+| `x-anthropic-billing-header: ...` | `stripLines` | 整行移除（空块自动清理） | 对上游无用的客户端元信息头 |
+
+---
+
+## 核心特性
+
+- **精准定向**：默认不做任何修改，必须显式配置 `targets`（provider id 或 origin 子串），并支持按 provider 独立配置 `rules`。
+- **四协议全覆盖**：完整遍历 **Anthropic**、**OpenAI Chat**、**OpenAI Responses**、**Google Gemini** 的消息、扩展块、工具参数 JSON 与 Schema 说明。
+- **严格安全边界**：绝不修改 JSON key、模型名、工具名、ID、enum、`signature`、图片/音频/文件二进制、纯 Base64 与 Data URI。
+- **签名与缓存友好**：确定性变换不破坏常规前缀缓存；提供 `thinking: "drop"` 避免篡改带签名 `thinking` 块；`stripLines` 删空系统块时自动顺移 `cache_control`。
+- **零依赖高性能**：纯 ES 模块运行于 Magpie 内置 `moejs` 沙箱，未命中参数零解析短路，600 KB 级长会话请求约 **2 ms** 完成；任何异常自动 fail-open，且不干预流式回包。
+
+---
+
+## 快速开始
+
+### 1. 安装插件
+
+```sh
+# 方式一：直接从 GitHub 安装（推荐）
+magpie plugin add github:elaina-agi/magpie-veil
+
+# 方式二：从本地目录安装
+magpie plugin add ./magpie-veil
+```
+
+### 2. 配置选项
+
+在 Magpie 界面 **Plugins › Installed › Options** 中粘贴 JSON，或通过 CLI 设置：
+
+```sh
+magpie plugin options magpie-veil '{
+  "targets": ["my-relay"],
+  "words": ["cch", "cc_version", "cc_entrypoint", "x-anthropic-billing-header"]
+}'
+```
+
+<details>
+<summary><strong>进阶配置示例（推荐组合 / 签名保护 / 多中转站独立规则）</strong></summary>
+
+#### 场景 A：计费头整行移除 + 签名安全模式
+若中转站允许移除客户端计费头行，且该 provider 上会使用校验 `thinking.signature` 的模型：
+
+```json
+{
+  "targets": ["my-relay"],
+  "stripLines": ["x-anthropic-billing-header"],
+  "words": ["cch", "cc_version", "cc_entrypoint", "x-anthropic-billing-header"],
+  "insert": "\u200b",
+  "thinking": "drop",
+  "verbose": false
+}
+```
+
+#### 场景 B：多个中转站使用不同词表与分隔符
+
+```json
+{
+  "insert": "\u200b",
+  "rules": [
+    {
+      "targets": ["my-relay", "relay.example.com"],
+      "stripLines": ["x-anthropic-billing-header"],
+      "words": ["cch", "cc_version", "cc_entrypoint", "x-anthropic-billing-header"]
+    },
+    {
+      "targets": ["strict-relay.example.com"],
+      "words": ["blocked_term"],
+      "insert": "·",
+      "replace": { "blocked_term": "safe_term" },
+      "thinking": "drop"
+    }
+  ]
+}
+```
+
+</details>
+
+---
+
+## 配置选项
+
+| 选项 | 类型 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `targets` | `string[]` | `[]` | 生效范围：provider id（精确匹配）或上游 origin 子串。**为空则不生效** |
+| `words` | `string[]` | `[]` | 敏感词列表，忽略大小写子串匹配。嵌套/重叠词会自动保证最终文本无残留 |
+| `insert` | `string` | `"\u200b"` | 打散插入字符。若上游归一化零宽字符，可改为 `"·"` 或 `"-"` |
+| `replace` | `Record<string, string>` | `{}` | 按词自定义替换（key 小写，优先于 `insert`）；若替换串仍含任一敏感词则退回 `insert` |
+| `stripLines` | `string[]` | `[]` | 忽略大小写子串列表；先从 `system` / `instructions` 整行删除命中行，空块自动移除并顺移 `cache_control` |
+| `thinking` | `"cloak" \| "drop" \| "skip"` | `"cloak"` | `thinking` / `reasoning` 处理方式：打散正文 / 命中正文或签名时整块丢弃 / 跳过不碰 |
+| `rules` | `Rule[]` | — | 按 provider 独立规则数组，首个命中规则生效，省略字段继承顶层默认值 |
+| `verbose` | `boolean` | `false` | 为 `true` 时在 magpie 日志输出单行命中计数（不打印原文） |
+
+> [!NOTE]
+> 当 `insert`、`replace`、`stripLines` 全部为空时，中间件不会改动任何请求内容。
+
+---
+
+## 协议覆盖与安全边界
+
+| 协议 | 会读取并改写的文本位置 | 绝不触碰的字段 |
+| :--- | :--- | :--- |
+| **Anthropic** | `system`、`text`（含 `citations`）、`thinking`、`tool_use` / `server_tool_use` / `mcp_tool_use` 的 `input` 字符串、`tool_result`、server tool results、`document`（仅 `text`/`content` 源、`title`/`context`）、`search_result`、`compaction`、`tools` 的 `description`/`$comment`/`input_examples` | JSON key、`model`、工具名、`id`、`type`、`enum`、`signature`、`encrypted_content`、图片/PDF `base64` 源 |
+| **OpenAI Chat** | `system`/`developer`/普通消息文本与 parts（含 `refusal`/`thinking`/`reasoning`）、`tool_calls[].function.arguments` 与 `function_call.arguments`（JSON 字符串值）、`reasoning_content`/`reasoning`/`reasoning_details`、`audio.transcript`、`annotations`、`tools`/`functions`/`response_format.json_schema` 描述、`prediction` | JSON key、`model`、工具名、`id`、`enum`、`image_url`、`input_audio`、`file` 二进制 |
+| **OpenAI Responses** | `instructions`、`input` 文本与 `refusal`、`function_call.arguments`、`custom_tool_call.input`、`function_call_output.output`、`reasoning`（`summary`/`content`）、`mcp_call.error`、`mcp_list_tools.tools`、shell/search `action`、`tools` 与 `text.format` schema 描述 | JSON key、`model`、工具名、`call_id`、`enum`、`encrypted_content` |
+| **Google Gemini** | `systemInstruction`/`system_instruction`、`contents[].parts` 文本、`functionCall.args`、`functionResponse.response` & `parts`、`executableCode.code`、`codeExecutionResult.output`（兼容 camelCase 与 snake_case）、`tools` 与 `generationConfig.responseSchema` 描述 | JSON key、函数名、`enum`、`thoughtSignature`、`inlineData`、`fileData` |
+
+此外，任意文本字段中若出现纯 Base64 / Base64URL 长串（≥ 256 字符、无空格且无中间 `=`）或纯 `data:...;base64,...` Data URI，均会自动跳过保护。
+
+---
+
+## 设计约定与注意事项
+
+- **单钩子设计**：仅注册 `onProvider(body, ctx)`，每个 provider 尝试前独立执行，互不影响；无 `onEvent` / `onResponse`，不缓冲流式回包。
+- **Fail-open**：不调用 `ctx.reject`、不触发重试；抛错或超 250 ms 时由网关原样放行。
+- **递归上限**：深度嵌套对象/数组限制在 64 层以内，防止嵌入式 JS 引擎栈溢出。
+
+> [!TIP]
+> 在 Coding Agent（如 Claude Code）场景下，若中转站允许直接删除客户端计费头行，优先启用 `"stripLines": ["x-anthropic-billing-header"]`——不仅能避免零宽字符被模型复述进 `Edit`/`Write` 工具参数，还可能提升前缀 Prompt Cache 命中率。
+
+> [!WARNING]
+> - 词出现在 **JSON key**、**图片 Base64** 或 **签名密文** 中时无法通过打散改写（会破坏协议或二进制）。
+> - 若上游会严格校验 Anthropic `thinking.signature` 或 Gemini `thoughtSignature`，请将 `thinking` 设为 `"drop"`，避免改写正文导致 `400 Invalid signature`。
+> - 词表需手动维护；若上游新增过滤词或开始归一化零宽字符，请更新 `words` 或将 `insert` 切换为可见分隔符（`"·"` / `"-"`）。
+
+---
+
+## 开发与测试
+
+```sh
+npm test
+# 或
+node --test test/veil.test.mjs
+```
+
+内置 **23 条单元测试**，覆盖四种协议（含扩展块与 schema）、`targets`/`rules` 路由、嵌套与重叠词、Base64 / Data URI 保护、长纯文本防误跳过、`jsonArgs` 零解析短路、`thinking` 三模式、`stripLines` 顺移缓存标记、递归深度护栏及 600 KB 性能压测。
+
+---
+
+## License
+
+[MIT](./LICENSE) © 2026 elaina-agi
+
+<details>
+<summary><strong>English Summary</strong></summary>
+
+**Magpie Veil** is a zero-dependency gateway middleware for Magpie (`onProvider` hook). For the providers you explicitly list in `targets` (or per-provider `rules`), it veils relay-blocked words in outbound requests—by default inserting a zero-width space (`U+200B`) inside each match—or strips matching header lines from system prompts via `stripLines`, while leaving JSON keys, model/tool names, IDs, enums, cryptographic signatures, binary blocks, and responses untouched.
+
+Supports **Anthropic**, **OpenAI Chat**, **OpenAI Responses**, and **Google Gemini**. Options: `targets`, `words`, `insert`, `replace`, `stripLines`, `thinking` (`"cloak"` | `"drop"` | `"skip"`), `rules`, `verbose`.
+
+</details>
