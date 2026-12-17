@@ -1,0 +1,24 @@
+{
+  "name": "magpie-veil",
+  "version": "0.1.0",
+  "description": "magpie gateway middleware: veil the words a relay's sensitive-word filter turns away, in what is sent to that relay",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/veil.test.mjs"
+  },
+  "files": ["veil.middleware.js", "README.md", "LICENSE"],
+  "keywords": ["magpie", "magpie-middleware", "relay", "sensitive-words", "llm-gateway"],
+  "license": "MIT",
+  "magpie": {
+    "middleware": "./veil.middleware.js",
+    "options": {
+      "targets": [],
+      "words": [],
+      "insert": "\u200b",
+      "replace": {},
+      "stripLines": [],
+      "thinking": "cloak",
+      "verbose": false
+    }
+  }
+}
