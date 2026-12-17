@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="./assets/logo.svg" width="96" height="96" alt="Magpie Veil logo" />
+<img src="https://raw.githubusercontent.com/elaina-agi/magpie-veil/main/assets/logo.svg" width="96" height="96" alt="Magpie Veil logo" />
 
 # Magpie Veil
 
@@ -8,7 +8,8 @@
 
 *A lightweight, deterministic gateway middleware for [Magpie](https://usemagpie.ai) that veils relay-blocked words in outbound requests.*
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-06B6D4?style=flat-square)](./LICENSE)
+[![npm version](https://img.shields.io/npm/v/magpie-veil?style=flat-square&color=06B6D4)](https://www.npmjs.com/package/magpie-veil)
+[![License: MIT](https://img.shields.io/badge/License-MIT-0891B2?style=flat-square)](https://github.com/elaina-agi/magpie-veil/blob/main/LICENSE)
 [![Runtime: moejs](https://img.shields.io/badge/Runtime-moejs%20%C2%B7%20Zero%20Deps-2563EB?style=flat-square)](#设计约定与注意事项)
 [![Protocols](https://img.shields.io/badge/Protocols-Anthropic%20%7C%20Chat%20%7C%20Responses%20%7C%20Gemini-4338CA?style=flat-square)](#协议覆盖与安全边界)
 [![Tests](https://img.shields.io/badge/Tests-23%20passing-10B981?style=flat-square)](#开发与测试)
@@ -57,10 +58,13 @@ flowchart LR
 ### 1. 安装插件
 
 ```sh
-# 方式一：直接从 GitHub 安装（推荐）
+# 方式一：从 npm 安装（推荐）
+magpie plugin add npm:magpie-veil
+
+# 方式二：直接从 GitHub 安装
 magpie plugin add github:elaina-agi/magpie-veil
 
-# 方式二：从本地目录安装
+# 方式三：从本地目录安装
 magpie plugin add ./magpie-veil
 ```
 
@@ -179,7 +183,7 @@ node --test test/veil.test.mjs
 
 ## License
 
-[MIT](./LICENSE) © 2026 elaina-agi
+[MIT](https://github.com/elaina-agi/magpie-veil/blob/main/LICENSE) © 2026 elaina-agi
 
 <details>
 <summary><strong>English Summary</strong></summary>
